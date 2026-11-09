@@ -546,6 +546,14 @@ MVU_CSS.textContent = `
   .bp-mvu-check-row input:checked ~ .bp-mvu-check-box { background: #4a90e2; border-color: #4a90e2; box-shadow: 0 0 6px rgba(74,144,226,0.25); }
   .bp-mvu-check-row:hover .bp-mvu-check-box { border-color: #4a90e2; }
   .bp-mvu-hint { font-size: 10px; color: #6a8098; line-height: 1.3; margin-top: 1px; }
+  .bp-mvu-wl-list { font-size: 11px; color: #8aa0c0; margin-top: 6px; line-height: 1.8; overflow-wrap: anywhere; }
+  .bp-mvu-wl-chip {
+    display: inline-block; font-family: Consolas, Monaco, monospace;
+    color: #8aa0c0;
+    background: rgba(74,144,226,0.08);
+    border: 1px solid rgba(74,144,226,0.20);
+    border-radius: 4px; padding: 1px 6px; margin: 0 4px 4px 0;
+  }
   .bp-mvu-subtitle { font-size: 10px; color: #D4AF37; letter-spacing: 0.5px; margin: 4px 0 2px; padding-top: 3px; border-top: 1px solid rgba(74,144,226,0.1); }
   .bp-mvu-collapse-header { display: flex; align-items: center; gap: 3px; cursor: pointer; font-size: 11px; color: #8aa0c0; padding: 2px 0; user-select: none; transition: color 0.18s; }
   .bp-mvu-collapse-header:hover { color: #D4AF37; }
@@ -4494,7 +4502,152 @@ if (confirmDragHandle && confirmDialog) {
   ROOT.document.addEventListener('touchend', () => { dlgDrag = false; }, { signal: helperLifetime.signal });
 }
 
+// ── 自定义 API 来源白名单 ──
+// 手工加入的域名会并入内置白名单，并从 URL 黑名单中移除；
+// 数据保存在 SillyTavern.extensionSettings._ewcYH.customWhitelist，不写入 MVU 变量。
+let customWhitelistBaseWhitelist = null;
+let customWhitelistBaseBlacklist = null;
+
+function renderCustomWhitelistList() {
+  const listEl = p.document.getElementById('bp-mvu-wl-list');
+  if (!listEl) return;
+  const store = ewcGetEwcYH();
+  const list = Array.isArray(store.customWhitelist) ? store.customWhitelist : [];
+  listEl.textContent = '';
+  if (!list.length) {
+    const empty = p.document.createElement('span');
+    empty.style.color = '#6a8098';
+    empty.textContent = '暂无自定义域名';
+    listEl.appendChild(empty);
+    return;
+  }
+  for (const domain of list) {
+    const chip = p.document.createElement('span');
+    chip.className = 'bp-mvu-wl-chip';
+    chip.textContent = String(domain);
+    const del = p.document.createElement('b');
+    del.setAttribute('data-wl-remove', String(domain));
+    del.style.cssText = 'cursor:pointer;color:#c05050;font-weight:normal;margin-left:4px;';
+    del.textContent = '×';
+    chip.appendChild(del);
+    listEl.appendChild(chip);
+  }
+}
+
+function removeCustomWhitelistDomain(domain) {
+  const store = ewcGetEwcYH();
+  const list = Array.isArray(store.customWhitelist) ? store.customWhitelist : [];
+  const index = list.findIndex(item => String(item) === String(domain));
+  if (index < 0) return;
+  list.splice(index, 1);
+  applyCustomWhitelistLists();
+  renderCustomWhitelistList();
+  showToast('已移出白名单: ' + domain);
+  try { saveSettings(); } catch (e) {}
+}
+
+function applyCustomWhitelistLists() {
+  if (!customWhitelistBaseWhitelist) {
+    customWhitelistBaseWhitelist = CONFIG_URL_WHITELIST.slice();
+    customWhitelistBaseBlacklist = CONFIG_URL_BLACKLIST.slice();
+  }
+  const store = ewcGetEwcYH();
+  const list = Array.isArray(store.customWhitelist) ? store.customWhitelist : [];
+
+  // 每次从内置基线重建，保证幂等且可逆：
+  // 白名单 = 基线 + 自定义域名；黑名单 = 基线 - 被自定义域名覆盖的关键词。
+  CONFIG_URL_WHITELIST.length = 0;
+  CONFIG_URL_WHITELIST.push(...customWhitelistBaseWhitelist.map(k => String(k)));
+  CONFIG_URL_BLACKLIST.length = 0;
+  CONFIG_URL_BLACKLIST.push(...customWhitelistBaseBlacklist.map(k => String(k)));
+
+  for (const item of list) {
+    const domain = String(item).trim().toLowerCase();
+    if (!domain) continue;
+    if (CONFIG_URL_WHITELIST.indexOf(domain) < 0) CONFIG_URL_WHITELIST.push(domain);
+    // 黑名单按子串关键词匹配，需移除所有被该域名覆盖的关键词
+    for (let i = CONFIG_URL_BLACKLIST.length - 1; i >= 0; i--) {
+      const keyword = String(CONFIG_URL_BLACKLIST[i]).toLowerCase();
+      if (domain === keyword || domain.includes(keyword)) CONFIG_URL_BLACKLIST.splice(i, 1);
+    }
+  }
+}
+
+function initCustomWhitelistUI() {
+  const section = p.document.getElementById('bp-mvu-section');
+  if (section && !p.document.getElementById('bp-mvu-wl-add')) {
+    const anchor = p.document.getElementById('bp-mvu-optimize');
+    const html = '<div class="bp-mvu-collapse-header" id="bp-mvu-wl-toggle" style="font-size:13px;justify-content:center;"><span class="bp-mvu-collapse-arrow" id="bp-mvu-wl-arrow">▶</span><span>API 来源白名单</span></div>'
+      + '<div class="bp-mvu-collapse-body" id="bp-mvu-wl-panel" style="display:none;">'
+      + '<div class="bp-mvu-row"><label class="bp-mvu-label">新增域名</label>'
+      + '<input class="bp-mvu-input" id="bp-mvu-wl-input" placeholder="例如 api.example.com">'
+      + '<button class="bp-switch-btn" id="bp-mvu-wl-add" style="flex-shrink:0;">加入白名单</button></div>'
+      + '<div class="bp-mvu-wl-list" id="bp-mvu-wl-list"></div></div>';
+    anchor ? anchor.insertAdjacentHTML('afterend', html) : section.insertAdjacentHTML('afterbegin', html);
+
+    const input = p.document.getElementById('bp-mvu-wl-input');
+    const addBtn = p.document.getElementById('bp-mvu-wl-add');
+    const listEl = p.document.getElementById('bp-mvu-wl-list');
+    const toggle = p.document.getElementById('bp-mvu-wl-toggle');
+    const arrow = p.document.getElementById('bp-mvu-wl-arrow');
+    const panel = p.document.getElementById('bp-mvu-wl-panel');
+
+    if (toggle && panel && arrow) {
+      toggle.addEventListener('click', () => {
+        const visible = panel.style.display !== 'none';
+        panel.style.display = visible ? 'none' : '';
+        arrow.classList.toggle('open', !visible);
+      });
+    }
+    if (listEl) {
+      listEl.addEventListener('click', (ev) => {
+        const domain = ev.target && ev.target.getAttribute && ev.target.getAttribute('data-wl-remove');
+        if (domain) removeCustomWhitelistDomain(domain);
+      });
+    }
+    if (addBtn) {
+      addBtn.addEventListener('click', () => {
+        let domain = String(input && input.value || '').trim().toLowerCase();
+        if (domain.indexOf('://') >= 0) domain = domain.slice(domain.indexOf('://') + 3);
+        const slashIndex = domain.indexOf('/');
+        if (slashIndex >= 0) domain = domain.slice(0, slashIndex);
+        if (!domain) return void showToast('请输入域名');
+
+        const store = ewcGetEwcYH();
+        store.customWhitelist = Array.isArray(store.customWhitelist) ? store.customWhitelist : [];
+        // 与运行期判断保持一致：内置白名单按子串匹配域名
+        if (CONFIG_URL_WHITELIST.some(keyword => domain === keyword || domain.includes(keyword))
+          || store.customWhitelist.some(keyword => domain === keyword || domain.includes(keyword))) {
+          return void showToast('该域名已在白名单中');
+        }
+
+        // 黑名单按子串关键词匹配，判断该域名是否覆盖了黑名单关键词
+        const wasBlacklisted = CONFIG_URL_BLACKLIST.some(keyword => {
+          const value = String(keyword).toLowerCase();
+          return domain === value || domain.includes(value);
+        });
+        store.customWhitelist.push(domain);
+        applyCustomWhitelistLists();
+        renderCustomWhitelistList();
+        showToast(wasBlacklisted ? '已加入白名单，并从中转站黑名单移除: ' + domain : '已加入官方白名单: ' + domain);
+        if (input) input.value = '';
+        try { saveSettings(); } catch (e) {}
+      });
+    }
+    if (input && addBtn) {
+      input.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') addBtn.click();
+      });
+    }
+  }
+  applyCustomWhitelistLists();
+  renderCustomWhitelistList();
+}
+
 // --- 初始化 ---
+// 0. 应用自定义白名单并注入配置界面（必须早于 fetch 劫持生效）
+initCustomWhitelistUI();
+
 // 1. 注入fetch劫持（拦截黑名单模型的聊天补全请求）
 ewcInjectFetchHook();
 
