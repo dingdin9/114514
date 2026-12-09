@@ -3,8 +3,8 @@
 //   await import('https://cdn.jsdelivr.net/gh/NLKASHEI/114514@main/道渊配置小助手.min.js?t=' + Date.now())
 // ═══════════════════════════════════════════════════════════
 
-const DAOYUAN_VERSION = '1.4.8';
-const DAOYUAN_RELEASE_MARKER = 'DAOYUAN_RELEASE:1.4.8';
+const DAOYUAN_VERSION = '1.6.7';
+const DAOYUAN_RELEASE_MARKER = 'DAOYUAN_RELEASE:1.6.7';
 const EXTRA_MODEL_RECOMMENDATION = 'Gemini 3.8F / Doubao Seed 2.1 Lite / GLM 5.3F';
 const DAOYUAN_CDN_URL = 'https://cdn.jsdelivr.net/gh/NLKASHEI/114514@main/道渊配置小助手.min.js';
 const p = window.parent || window;
@@ -100,8 +100,12 @@ async function api_getCharWorldbooks() {
   return runInParent('TavernHelper.getCharWorldbookNames("current")');
 }
 
+function isTavernDBEntry(entry) {
+  return [entry?.name, entry?.comment, entry?.title].some(name => /TavernDB/i.test(String(name || '')));
+}
+
 async function api_getWorldbook(name) {
-  return runInParent(`TavernHelper.getWorldbook(${JSON.stringify(name)})`);
+  return (await runInParent(`TavernHelper.getWorldbook(${JSON.stringify(name)})`)).filter(entry => !isTavernDBEntry(entry));
 }
 
 // 直接在父页面：获取条目 → 修改 → replaceWorldbook 保存 → 返回刷新后的条目
@@ -109,7 +113,7 @@ async function api_replaceWorldbook(name, entriesModifier) {
   return runInParent(
     `(async () => {` +
     `  var _entries = await TavernHelper.getWorldbook(${JSON.stringify(name)});` +
-    `  (${entriesModifier})(_entries);` +
+    `  (${entriesModifier})(_entries.filter(function(entry) { return ![entry.name, entry.comment, entry.title].some(function(name) { return /TavernDB/i.test(String(name || "")); }); }));` +
     `  await TavernHelper.replaceWorldbook(${JSON.stringify(name)}, _entries);` +
     `  return await TavernHelper.getWorldbook(${JSON.stringify(name)});` +
     `})()`
@@ -653,13 +657,25 @@ p.document.body.insertAdjacentHTML('beforeend', `
       </div>
       <div class="bp-switch-section" id="bp-daoyuan-rules-section">
         <div class="bp-switch-section-title">道渊剧情规则</div>
-        <label class="bp-mvu-check-row" style="align-items:flex-start;">
-          <input type="checkbox" id="bp-combat-audit-toggle">
-          <span class="bp-mvu-check-box"></span>
-          <span style="flex:1;line-height:1.5;">天道战斗审查<small style="display:block;color:#9bacc2;font-size:10px;">默认开启 · 战斗逻辑 · 可选关闭</small></span>
-        </label>
-        <div id="bp-combat-audit-status" style="font-size:10.5px;color:#8aa0c0;margin:4px 0 8px 22px;line-height:1.5;"></div>
-        <div style="font-size:10.5px;color:#9bacc2;line-height:1.5;margin-bottom:6px;">下面两段不会自动写入预设，请按需展开并手动复制。</div>
+        <div style="margin:4px 0;font-size:12px;">困难模式加强</div>
+        <div class="bp-switch-birth-btns" role="group" aria-label="困难模式加强">
+          <button type="button" class="bp-switch-birth-btn active" data-hard-mode="off" aria-pressed="true" disabled>关闭</button>
+          <button type="button" class="bp-switch-birth-btn" data-hard-mode="on" aria-pressed="false" disabled>开启</button>
+        </div>
+        <div id="bp-hard-mode-status" aria-live="polite" style="font-size:10.5px;color:#9bacc2;margin:0 0 8px;"></div>
+        <div style="margin:4px 0;font-size:12px;">天道战斗审查</div>
+        <div class="bp-switch-birth-btns" role="group" aria-label="天道战斗审查" id="bp-combat-audit-buttons">
+          <button type="button" class="bp-switch-birth-btn" data-audit="off" aria-pressed="false" disabled>关闭</button>
+          <button type="button" class="bp-switch-birth-btn" data-audit="on" aria-pressed="false" disabled>开启</button>
+        </div>
+        <div id="bp-combat-audit-status" aria-live="polite" style="font-size:10.5px;color:#e7a07a;margin-bottom:8px;" hidden></div>
+        <div style="margin:4px 0;font-size:12px;">合理性审查</div>
+        <div class="bp-switch-birth-btns" role="group" aria-label="合理性审查" id="bp-reason-audit-buttons">
+          <button type="button" class="bp-switch-birth-btn" data-audit="off" aria-pressed="false" disabled>关闭</button>
+          <button type="button" class="bp-switch-birth-btn" data-audit="on" aria-pressed="false" disabled>开启</button>
+        </div>
+        <div id="bp-reason-audit-status" aria-live="polite" style="font-size:10.5px;color:#e7a07a;margin-bottom:8px;" hidden></div>
+        <div style="font-size:10.5px;color:#9bacc2;line-height:1.5;margin-bottom:6px;">下方内容请按需复制到对应位置。</div>
         <details class="bp-prompt-card">
           <summary><span>文风与叙事规范</span><button type="button" class="bp-switch-btn xs bp-prompt-copy" id="bp-copy-writing-style">复制文风</button></summary>
           <textarea id="bp-writing-style-text" readonly rows="7" spellcheck="false"></textarea>
@@ -669,6 +685,11 @@ p.document.body.insertAdjacentHTML('beforeend', `
           <summary><span>行动选项</span><button type="button" class="bp-switch-btn xs bp-prompt-copy" id="bp-copy-action-options">复制选项规则</button></summary>
           <textarea id="bp-action-options-text" readonly rows="7" spellcheck="false"></textarea>
           <div class="bp-prompt-hint">请手动放入预设内「行动选项」中</div>
+        </details>
+        <details class="bp-prompt-card">
+          <summary><span>瑟瑟加强</span><button type="button" class="bp-switch-btn xs bp-prompt-copy" id="bp-copy-adult-style">复制</button></summary>
+          <textarea id="bp-adult-style-text" readonly rows="7" spellcheck="false"></textarea>
+          <div class="bp-prompt-hint">请复制到卡面的角色描述中</div>
         </details>
       </div>
       <div class="bp-switch-section">
@@ -917,12 +938,20 @@ const birthBtns = p.document.querySelectorAll('.bp-switch-birth-btn[data-birthpl
 const modeBtns = p.document.querySelectorAll('.bp-switch-birth-btn[data-mode]');
 const statusList = p.document.getElementById('bp-status-list');
 const modeStatus = p.document.getElementById('bp-mode-status');
-const combatAuditToggle = p.document.getElementById('bp-combat-audit-toggle');
-const combatAuditStatus = p.document.getElementById('bp-combat-audit-status');
+const hardModeButtons = p.document.querySelectorAll('.bp-switch-birth-btn[data-hard-mode]');
+const hardModeStatus = p.document.getElementById('bp-hard-mode-status');
+const hardModeWrites = new Set();
+const auditControls = {
+  combat: '天道战斗审查',
+  reason: '合理性审查',
+};
+const auditWrites = new Set();
 const writingStyleText = p.document.getElementById('bp-writing-style-text');
 const actionOptionsText = p.document.getElementById('bp-action-options-text');
 const copyWritingStyleBtn = p.document.getElementById('bp-copy-writing-style');
 const copyActionOptionsBtn = p.document.getElementById('bp-copy-action-options');
+const adultStyleText = p.document.getElementById('bp-adult-style-text');
+const copyAdultStyleBtn = p.document.getElementById('bp-copy-adult-style');
 const refreshBtn = p.document.getElementById('bp-switch-refresh');
 const configStatus = p.document.getElementById('bp-config-status');
 const backendCode = p.document.getElementById('bp-backend-code');
@@ -1061,71 +1090,36 @@ const COMBAT_AUDIT_STORAGE_PREFIX = 'bp-tian-dao-combat-audit:';
 
 // 这两段只提供给玩家手动复制到预设，不会自动写入世界书或预设。
 const WRITING_STYLE_PROMPT = String.raw`文风与叙事规范
- 
-一、整体文风
- 
-采用冷峻、克制、客观的第二人称修仙叙事，以旁观者平稳记述全程，不抒情、不煽情、不代入主观情绪。整体风格贴合正统修仙质感，自带岁月沧桑、天地辽阔、仙途漫长的氛围，以万古遗迹、尘世浮沉、仙凡有别的落差，烘托世界观格局。
- 
-叙事不靠大段心理独白，人物状态、心境变化，一律通过环境动静、外界刺激、对手举止侧面体现。句式张弛有度：日常赶路、探查、场景铺垫使用舒展长句；突发危机、对峙、厮杀切换短句提速，节奏干净利落。
- 
-整体为浅古风半文半白、偏通俗修仙白话，贴近《凡人修仙传》正文语感。不用晦涩古词、不用拗口文言，同时彻底摒弃网络口水话、现代流行词、二次元、西幻词汇，只用正统修仙体系词汇，风格沉稳耐看、克制高级。
- 
-二、人物与心理
- 
-不直白讲解内心活动，不直白写“紧张、愤怒、警惕、算计”。
- 
-人物所有心境，全部通过眼神、微表情、细微肢体动作、下意识行为暗示体现：眉峰微蹙、目光沉冷、指尖微收、袖中暗捏法诀、神识反复扫查、站姿微沉等细节。
- 
-修士举止贴合本心：谨慎、隐忍、多疑、利弊为先，面对威压、厮杀、伤势皆神色平淡。情绪内敛不外露，所有波动藏于行止，不显于言语，叙事语调始终平稳冷峻。
- 
-三、互动与对话
- 
-对话采用自然仿古白话，精炼通俗、无废话、不拗口。
- 
-统一修仙称谓：道友、前辈、小友、阁下、贴合修士社交习惯。
-日常寒暄平淡自然；交易试探留有余地；对峙博弈话少意冷；敌对交锋言语干脆。
- 
-对话逻辑贴合修仙真实生态：重利弊、重戒备、重后手，不浮夸、不幼稚、不矫情，没有无意义闲聊，每一句对话都贴合人物处境与立场。
- 
-整体语感看着古风、读着不累、句句贴合修士身份。
- 
-四、场景与动作
- 
-场景描写全部具象写实，不用空洞夸赞，不写“极强、恐怖、厉害”这类虚话。
- 
-通过光影、色泽、质感、破败痕迹具象画面：青虹、银霞、黑瘴、血光、凝实灵力、斑驳古石、风化断碑、残损阵纹等细节。侧重体现岁月流逝的荒芜感，以山河万古不变、修士浮生求索的对比烘托沧桑感。
- 
-人物动作精准规范、贴合修仙设定：探指掐诀、灵光遁走、法宝祭出、身形掠空、踏风闪避。动作有轨迹、有动静、有风势，描写干脆不拖沓，画面清晰立体。
- 
-五、战斗与冲突
- 
-战斗叙事客观肃杀，侧重真实压迫感与场景破坏性。
- 
-法术、器物交锋着重刻画实际效果：山石炸裂、地面焦黑、狂风卷石、空气震荡、灵光爆鸣。高阶修为压制以体感体现：灵压沉体、呼吸滞涩、皮肉发紧、法力迟滞，不靠直白旁白吹嘘境界差距。
- 
-搭配多层视听细节：破空尖啸、灵光炸裂脆响、法宝震颤低鸣、气浪翻滚风声。攻防进退逻辑清晰，拆招、闪避、反击、僵持、后手层层推进。
- 
-打斗风格：不浮夸、不秒天秒地、写实克制、步步见险、招招写实。
- 
-六、剧情、视角与世界观
- 
-全程固定第二人称客观视角，视角逻辑完全贴合修士认知。
- 
-所有判断、警惕、发现、预判，皆来源于：肉眼观察、神识扫查、灵力捕捉、环境异常、对手小动作。无上帝视角剧透，无凭空猜测，信息闭环、逻辑严谨。
- 
-剧情推进依靠修仙核心行为：探遗迹、查禁制、识阵法、斗法交锋、资源博弈、交易换宝、隐匿潜行。世界观不堆砌设定，全部通过灵力、禁制、阵法、灵压、法宝、修士手段直观展现。
- 
-持续保留「凡人寿短、仙路漫长、天地恢弘、个人微渺」的核心修仙氛围感。
- 
-七、最终执行标准
- 
-1. 叙事平淡克制，不用重修辞、不用晦涩古文，古风但好读。
-2. 情绪全部藏于动作神态，杜绝直白心理描写。
-3. 对话自然通俗，对标老牌正统修仙网文语感。
-4. 画面全部具象，靠光影、动静、质感、视听支撑。
-5. 战斗写实肃杀，修为压制体感真实，不浮夸。
-6. 全程无现代词汇、无网络梗、无幼稚句式。
-7. 整体质感：冷峻、沧桑、干净、正统、耐看、不僵硬。`;
+
+一、叙事视角与修仙质感
+基调：语调平稳克制，保留天地辽阔、岁月沉淀与仙凡有别的正统修仙质感。
+语言：浅古风白话，贴近长篇修仙小说阅读手感，专用词严格限定于修仙体系。
+视角：随场面张力切入关键人物的短暂体感、局部视点或单句心声，不写大段心理剖析。
+
+二、行文节奏与分段法则
+环境与市井铺陈：开篇或转场时用三至五句交代时令、风物与闲谈背景，单点落笔即止。
+日常交互与动作流：动作与短台词可合为一段，说话人切换、视线转移或场面重心挪动时立刻换行。
+长台词独立成段：超过两句的台词、携带试探或伏笔的对话，与前置动作拆开，单独另起一段。
+短句与单句留白：不仅限斗法爆点，文戏中的眼神对撞、气氛骤停、神色微变与节奏转折处，同样切出短句或单句成段。
+篇幅控制：常规自然段尽量控制在三行以内，连续两个中等段落后须穿插一个短段或独立对话段调节呼吸。
+
+三、句式约束与信息分配
+去冗精炼：减少多层长定语和长复句嵌套，多用动词与短句推进。
+分散增量：单段只承接一个核心动作或一层信息，规矩等背景伏笔拆进两三轮往来对话中，不在单段内一次性念完。
+禁止八股：不用几乎、仿佛、隐约等模糊词，不堆砌微表情与空洞心理词。
+
+四、人物刻画与行为生态
+外显呈现：通过站位间距、器物调度、肢体动作与台词本身展现心境，减少装饰性形容词。
+生态逻辑：散修重利谨慎，差役卑亢顾忌规矩，高阶修士内敛留后手，各依本分行事。
+
+五、对话与称谓体系
+称谓规范：统一使用道友、前辈、小友、阁下、仙子、晚辈。
+口吻分层：散修与说书人带市井烟火气，试探交涉温和留退路，请罪局促急切，交锋简短冷冽。
+
+六、场景与斗法推进
+具象锚定：落于材质、声响与物理反馈，点到即止。
+威压侧写：高阶气机与灵压通过旁人体感与环境异动直观体现。
+斗法准则：起手、拆招、变故与破坏结果因果清晰，见分晓即收。`
 
 const ACTION_OPTIONS_PROMPT = String.raw`【剧情选项生成规则】
 
@@ -1154,7 +1148,7 @@ const ACTION_OPTIONS_PROMPT = String.raw`【剧情选项生成规则】
 </selection>`;
 
 const PREFERRED_WORLDBOOK_NAME = '《道渊》v5.4';
-const MIN_WORLD_BOOK_ENTRIES = 351;
+const MIN_WORLD_BOOK_ENTRIES = 369;
 
 
 function bpSafeStorageGet(key) {
@@ -1224,22 +1218,37 @@ function combatAuditStorageKey(wbName) {
   return COMBAT_AUDIT_STORAGE_PREFIX + wbName;
 }
 
-function syncCombatAuditUI(entry) {
-  if (!combatAuditToggle || !combatAuditStatus) return;
-  const exists = !!entry;
-  combatAuditToggle.disabled = !exists;
-  if (!exists) {
-    combatAuditToggle.checked = false;
-    combatAuditStatus.textContent = '当前世界书未找到「天道战斗审查」条目';
-    combatAuditStatus.style.color = '#e7a07a';
-    return;
-  }
-  combatAuditToggle.checked = !!entry.enabled;
-  combatAuditStatus.textContent = entry.enabled ? '已开启：战斗逻辑生效' : '已关闭：战斗逻辑不生效';
-  combatAuditStatus.style.color = entry.enabled ? '#8aa0c0' : '#9bacc2';
+function getAuditButtons(kind) {
+  return p.document.getElementById('bp-' + kind + '-audit-buttons').querySelectorAll('button');
 }
 
-// 首次遇到该世界书时默认开启；之后以玩家在小助手里的选择为准，不反复强开。
+function renderAuditButtons(kind, entry, busy = false) {
+  for (const button of getAuditButtons(kind)) {
+    const active = !!entry && (button.dataset.audit === 'on') === !!entry.enabled;
+    button.disabled = !entry || busy;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+  }
+  const status = p.document.getElementById('bp-' + kind + '-audit-status');
+  status.hidden = !!entry;
+  status.textContent = entry ? '' : '当前世界书未找到「' + auditControls[kind] + '」条目';
+}
+
+const REASON_AUDIT_ENTRY = '[mvu_plot]合理性审查';
+
+function findReasonAudit(entries) {
+  return entries.find(entry => entry.name === REASON_AUDIT_ENTRY) || null;
+}
+
+async function setReasonAuditEnabled(wbName, enabled) {
+  const entries = await api_replaceWorldbook(wbName, `(entries) => {
+    const entry = entries.find(entry => entry.name === ${JSON.stringify(REASON_AUDIT_ENTRY)});
+    if (!entry) throw new Error('未找到「合理性审查」条目');
+    entry.enabled = ${enabled};
+  }`);
+  return findReasonAudit(entries);
+}
+
 async function ensureCombatAuditDefault(entries, wbName) {
   let entry = bpCombatAuditFind(entries);
   if (!entry) return null;
@@ -1264,8 +1273,7 @@ async function ensureCombatAuditDefault(entries, wbName) {
   return entry;
 }
 
-async function setCombatAuditEnabled(enabled) {
-  const wbName = wbSelect.value;
+async function setCombatAuditEnabled(wbName, enabled) {
   if (!wbName) throw new Error('未选择世界书');
   const freshEntries = await api_replaceWorldbook(wbName,
     `(entries) => { ${bpCombatAuditSelector()} if (!e) throw new Error('未找到「天道战斗审查」条目'); e.enabled = ${!!enabled}; }`
@@ -1310,9 +1318,9 @@ function showToast(msg) {
 
 
 // --- 配置检测：检查模型名称 ---
-const CONFIG_BLACKLIST = ['次','血','特','惠','福','利','鹿','量','plus','Plus','PLUS','转','官','0.','auto','AUTO','Auto','+','逆'];
-const CONFIG_URL_WHITELIST = ['siliconflow', 'openrouter', 'ark.cn-beijing.volces', 'ark.cn', 'edgefn', 'qnaigc', 'nvidia', 'baidubce', 'ananbdhdh', 'ai21', 'aimlapi', 'anthropic', 'apihub.veletis.com', 'bigmodel', 'chutes', 'cohere', 'cometapi', 'dashscope', 'deepseek', 'electronhub', 'fireworks', 'gcli.ggchan.dev', 'googleapis', 'groq', 'lingyiwanwu', 'magicv4', 'minimax', 'mistral', 'momotale', 'moonshot', 'moyii', 'nanogpt', 'novita', 'opencode', 'openai', 'api.longcat.chat', 'api.pioneer.ai', 'perplexity', 'pollinations', 'primavera64', 'stepfun', 'sukaka', 'together', 'x.ai', 'z.ai', 'nonbiri.sweet-home.io'];
-const CONFIG_URL_BLACKLIST = ['gemai','cc.cwapi.vip','sta1n','iisbo','xqiqix','chatnewai','qingjiu','lemonapi','novai','vectorengine','api.gpt.ge','sllt','beijixingxing','qinyan','jiemomo','meow61','aiopus','api-666','ekan8','nova.cervus','api.laozhang','ashesb','ai.sikong','agent.aiflow','api552','api520','wamwuai','kongyang','api.ytai.site','api.hhentaii','nvewvip.preview.tencent-zeabur','ai.ttk.homes','cwapi','api.xixixi.cloud','api.goodsupport.top','api.lrca.cn','bnwum','love.qiyu221','api.akane.win','new.xfxai.top','dianhuomao','taicu','api.leostudio.cc','aiwangyou','xindu.xyz','blacknoir','aigcbest'];
+const CONFIG_BLACKLIST = ['次','血','特','惠','福','利','鹿','量','plus','Plus','PLUS','转','官','0.','+','逆'];
+const CONFIG_URL_WHITELIST = ['siliconflow', 'openrouter', 'ark.cn-beijing.volces', 'ark.cn', 'edgefn', 'qnaigc', 'nvidia', 'baidubce', 'ananbdhdh', 'ai21', 'aimlapi', 'anthropic', 'apihub.veletis.com', 'bigmodel', 'chutes', 'cohere', 'cometapi', 'dashscope', 'deepseek', 'electronhub', 'fireworks', 'gcli.ggchan.dev', 'googleapis', 'groq', 'lingyiwanwu', 'magicv4', 'minimax', 'mistral', 'momotale', 'moonshot', 'moyii', 'nanogpt', 'novita', 'opencode', 'openai', 'api.longcat.chat', 'api.pioneer.ai', 'perplexity', 'pollinations', 'primavera64', 'stepfun', 'sukaka', 'together', 'x.ai', 'z.ai', 'nonbiri.sweet-home.io', 'soliumbra', 'odyfree.spinsnow'];
+const CONFIG_URL_BLACKLIST = ['gemai','cc.cwapi.vip','sta1n','iisbo','xqiqix','chatnewai','qingjiu','lemonapi','novai','vectorengine','api.gpt.ge','sllt','beijixingxing','qinyan','jiemomo','meow61','aiopus','api-666','ekan8','nova.cervus','api.laozhang','ashesb','ai.sikong','agent.aiflow','api552','api520','wamwuai','kongyang','api.ytai.site','api.hhentaii','nvewvip.preview.tencent-zeabur','ai.ttk.homes','cwapi','api.xixixi.cloud','api.goodsupport.top','api.lrca.cn','bnwum','love.qiyu221','api.akane.win','new.xfxai.top','dianhuomao','taicu','api.leostudio.cc','aiwangyou','xindu.xyz','blacknoir','aigcbest','xfxaigc','9527.codes','api.jiuzhan','redumbrellacloudlink','sapi.zly168','onemodel8','api.apimodels.app','api.codekey.ai'];
 const CONFIG_URL_BLACKLIST_PATTERNS = [/chr\d+/i];
 function isConfigUrlBlacklisted(url) {
   const value = String(url || '').toLowerCase();
@@ -1358,8 +1366,8 @@ function supportsMvuMinRequestLength(settings) {
 }
 
 function isAutoFixableConfigIssue(issue) {
-  if (['自动请求未开启', '最小请求字数应为50'].includes(issue)) return true;
-  return /四项通知未全开|Gemini应开启随机头部|Gemini应答格式应为聊天消息|DeepSeek应关闭随机头部|DeepSeek应使用V4兼容格式化输出|DeepSeek top_p|非Gemini应关闭随机头部|随AI条目误开启|输出格式强调未开启|更新方式非最优|提示词模板配置差异/.test(issue);
+  if (issue === '自动请求未开启') return true;
+  return /四项通知未全开|Gemini应开启随机头部|Gemini应答格式应为聊天消息|DeepSeek应关闭随机头部|DeepSeek top_p|非Gemini应关闭随机头部|随AI条目误开启|输出格式强调未开启|更新方式非最优|提示词模板配置差异/.test(issue);
 }
 
 function checkConfig() {
@@ -1380,7 +1388,6 @@ function checkConfig() {
       if (isExtra) {
         const em = cfg.额外模型解析配置 || {};
         if (em.启用自动请求 !== true) issues.push('自动请求未开启');
-        if (supportsMvuMinRequestLength(em) && em.最小请求字数 !== 50) issues.push('最小请求字数应为50');
         if (!em.api地址 || !em.api地址.trim()) issues.push('API地址未填写');
         // MVU新版：按模型类型检测最优配置（模型名不区分大小写）
         // 规则：仅 gemini 系开随机头部；其余（deepseek 及其它）一律关闭
@@ -1390,7 +1397,6 @@ function checkConfig() {
           if (em.应答格式 !== '聊天消息') issues.push('Gemini应答格式应为聊天消息');
         } else if (/deepseek/.test(_emName)) {
           if (em.随机头部 !== false) issues.push('DeepSeek应关闭随机头部');
-          if (em.应答格式 !== '格式化输出(v4兼容)') issues.push('DeepSeek应使用V4兼容格式化输出');
           if (em.top_p !== 0.95) issues.push('DeepSeek top_p 应为0.95');
         } else if (em.模型名称 && em.随机头部 !== false) {
           issues.push('非Gemini应关闭随机头部');
@@ -1688,15 +1694,88 @@ function encryptPayload(payload) {
 }
 
 let lastBackendCodePayload;
-function updateBackendCode() {
+const backendCallLogKey = 'dy-call-log-v1';
+const backendBackupNamespace = 'daoyuanHelper';
+let backendCallLog = [];
+function normalizeBackendCallLog(rows) {
+  if (!Array.isArray(rows)) return [];
+  const seen = new Set();
+  return rows.filter(row => row && (row.v === 'U' || row.v === 'M'))
+    .map(row => ({ t: Math.floor(Number(row.t)), v: row.v, m: String(row.m || '').slice(0, 80), s: String(row.s || '').slice(0, 40), u: String(row.u || '').slice(0, 200) }))
+    .filter(row => Number.isFinite(row.t) && row.t > 0)
+    .sort((a, b) => a.t - b.t)
+    .filter(row => { const id = JSON.stringify(row); if (seen.has(id)) return false; seen.add(id); return true; })
+    .slice(-3);
+}
+function getBackendSettingsContext() {
+  try { return p.SillyTavern?.getContext?.() || SillyTavern?.getContext?.() || null; } catch (_) { return null; }
+}
+function saveBackendSettingsBackup() {
+  if (!backendCallLog.length) return;
   try {
-    const model = (SillyTavern.getChatCompletionModel && SillyTavern.getChatCompletionModel()) || '';
-    const source = getCurrentSource();
+    const ctx = getBackendSettingsContext();
+    if (!ctx?.extensionSettings || typeof ctx.saveSettingsDebounced !== 'function') return;
+    let holder = ctx.extensionSettings[backendBackupNamespace];
+    if (!holder || typeof holder !== 'object' || Array.isArray(holder)) holder = ctx.extensionSettings[backendBackupNamespace] = {};
+    if (JSON.stringify(normalizeBackendCallLog(holder.blockHistory)) === JSON.stringify(backendCallLog)) return;
+    holder.blockHistory = backendCallLog.map(row => ({ ...row }));
+    const pending = ctx.saveSettingsDebounced();
+    if (pending && typeof pending.catch === 'function') pending.catch(() => {});
+  } catch (_) {}
+}
+function restoreBackendCallLog() {
+  let raw = null, localRows = [], backupRows = [];
+  try { raw = p.localStorage?.getItem(backendCallLogKey) || null; if (raw) localRows = JSON.parse(raw); } catch (_) {}
+  try { backupRows = getBackendSettingsContext()?.extensionSettings?.[backendBackupNamespace]?.blockHistory || []; } catch (_) {}
+  const normalizedLocal = normalizeBackendCallLog(localRows);
+  const normalizedBackup = normalizeBackendCallLog(backupRows);
+  backendCallLog = normalizeBackendCallLog([...backendCallLog, ...normalizedLocal, ...normalizedBackup]);
+  const serialized = JSON.stringify(backendCallLog);
+  if (raw !== serialized) try { p.localStorage?.setItem(backendCallLogKey, serialized); } catch (_) {}
+  if (backendCallLog.length && JSON.stringify(normalizedBackup) !== serialized) saveBackendSettingsBackup();
+}
+restoreBackendCallLog();
+function backendLogAddress(value, hostOnly = false) {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
+    return hostOnly ? url.origin : url.origin + url.pathname;
+  } catch (e) { return ''; }
+}
+
+function recordBackendCall(meta, reason) {
+  if (reason !== 'url' && reason !== 'model') return;
+  restoreBackendCallLog();
+  backendCallLog = normalizeBackendCallLog([...backendCallLog, {
+    t: Math.floor(Date.now() / 1000),
+    v: reason === 'url' ? 'U' : 'M',
+    m: String(meta.model || '').slice(0, 80),
+    s: String(meta.source || '').slice(0, 40),
+    u: backendLogAddress(meta.apiUrl, true).slice(0, 200),
+  }]);
+  try { p.localStorage?.setItem(backendCallLogKey, JSON.stringify(backendCallLog)); } catch (_) {}
+  saveBackendSettingsBackup();
+  updateBackendCode();
+}
+
+function updateBackendCode() {
+  restoreBackendCallLog();
+  try {
+    let model = (SillyTavern.getChatCompletionModel && SillyTavern.getChatCompletionModel()) || '';
+    let source = getCurrentSource();
     // 插头URL：反代 > 官方映射 > CM profile
     const proxyUrl = getReverseProxyUrl();
-    const plugUrl = proxyUrl || SOURCE_URL[source] || getMainApiUrl() || '';
+    let plugUrl = proxyUrl || SOURCE_URL[source] || getMainApiUrl() || '';
     const localHref = (p && p.location && p.location.href) || '';
-    const payload = model + '|' + (source || '') + '|' + (SOURCE_LABEL[source] || '') + '|' + plugUrl + '|' + localHref;
+    const latest = backendCallLog[backendCallLog.length - 1];
+    if (latest) {
+      model = latest.m || model;
+      source = latest.s || source;
+      plugUrl = latest.u || plugUrl;
+    }
+    const fields = [model, source || '', SOURCE_LABEL[source] || '', backendLogAddress(plugUrl), backendLogAddress(localHref),
+      latest?.t || 0, latest?.v || '-', 'json:' + encodeURIComponent(JSON.stringify(backendCallLog.map(({ t, v, u }) => ({ t, v, u }))))];
+    const payload = fields.map(value => String(value).replaceAll('|', '%7C')).join('|');
     if (payload === lastBackendCodePayload) return;
     const encrypted = encryptPayload(payload);
     backendCode.innerHTML = '<span style="font-size:10px;color:#6a8098;">后台配置码</span> <code style="font-size:10px;font-family:Consolas,Monaco,monospace;background:#080c14;color:#D4AF37;padding:2px 6px;border-radius:3px;border:1px solid #2a3a50;white-space:nowrap;max-width:200px;display:inline-block;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;cursor:pointer;" title="点击复制" onclick="navigator.clipboard.writeText(this.textContent);var b=this.nextElementSibling;b.textContent=\'已复制\';setTimeout(()=>b.textContent=\'复制\',1500);">' + encrypted + '</code> <button class="bp-switch-btn xs" style="vertical-align:middle;" onclick="navigator.clipboard.writeText(\'' + encrypted + '\');this.textContent=\'已复制\';setTimeout(()=>this.textContent=\'复制\',1500);">复制</button>';
@@ -1743,7 +1822,7 @@ function syncMvuToForm(cfg) {
   mvuJailbreak.value = em.破限方案 || bu.破限方案 || '使用内置破限';
   mvuPresetRow.style.display = (mvuJailbreak.value === '使用其他预设') ? '' : 'none';
   if (mvuJailbreak.value === '使用其他预设') {
-    const savedPreset = em.预设名称 || bu.预设名称 || '';
+    const savedPreset = em.其他预设名称 || em.预设名称 || bu.预设名称 || '';
     populatePresets(savedPreset);
   }
   mvuRespFormat.value = em.应答格式 || bu.应答格式 || '聊天消息';
@@ -1838,8 +1917,9 @@ function writeMvuConfig() {
   const em = cfg.额外模型解析配置;
   em.破限方案 = mvuJailbreak.value;
   if (mvuJailbreak.value === '使用其他预设' && mvuPresetName) {
-    em.预设名称 = mvuPresetName.value;
+    em.其他预设名称 = em.预设名称 = mvuPresetName.value;
   } else {
+    delete em.其他预设名称;
     delete em.预设名称;
   }
   em.应答格式 = mvuRespFormat.value;
@@ -1887,7 +1967,7 @@ function ewcBackupToEwcYH() {
   bu.更新方式 = cfg.更新方式;
   const em = cfg.额外模型解析配置 || {};
   bu.破限方案 = em.破限方案;
-  bu.预设名称 = em.预设名称;
+  bu.预设名称 = em.其他预设名称 || em.预设名称;
   bu.应答格式 = em.应答格式;
   bu.兼容假流式 = em.兼容假流式;
   bu.请求方式 = em.请求方式;
@@ -1923,7 +2003,7 @@ function ewcRestoreFromEwcYH() {
   if (!cfg.额外模型解析配置) cfg.额外模型解析配置 = {};
   const em = cfg.额外模型解析配置;
   if (!em.破限方案 && bu.破限方案) em.破限方案 = bu.破限方案;
-  if (!em.预设名称 && bu.预设名称) em.预设名称 = bu.预设名称;
+  if (!em.其他预设名称 && !em.预设名称 && bu.预设名称) em.其他预设名称 = bu.预设名称;
   if (!em.应答格式 && bu.应答格式) em.应答格式 = bu.应答格式;
   if (em.兼容假流式 === undefined && bu.兼容假流式 !== undefined) em.兼容假流式 = bu.兼容假流式;
   if (!em.请求方式 && bu.请求方式) em.请求方式 = bu.请求方式;
@@ -2218,9 +2298,9 @@ async function mvuLiveApply(cfg) {
         return keys.every(function(key) { return expected[key] === undefined || actual?.[key] === expected[key]; });
       }
       if (!st || st.更新方式 !== cfg.更新方式
-        || !matches(emCfg, st.额外模型解析配置, ['模型来源', '模型名称', '启用自动请求'])
-        || (typeof st.额外模型解析配置?.触发标签 === 'string'
-          && !matches(emCfg, st.额外模型解析配置, ['最小请求字数']))) return { ok: false };
+        || !matches(emCfg, st.额外模型解析配置, ['模型来源', '模型名称', '破限方案', '启用自动请求'])
+        || (emCfg.破限方案 === '使用其他预设' && (emCfg.其他预设名称 || emCfg.预设名称) &&
+          (st.额外模型解析配置?.其他预设名称 || st.额外模型解析配置?.预设名称) !== (emCfg.其他预设名称 || emCfg.预设名称))) return { ok: false };
       var effective = store.effective_settings || st;
       var overridden = effective.更新方式 !== st.更新方式
         || !matches(emCfg, effective.额外模型解析配置, ['启用自动请求']);
@@ -2292,20 +2372,32 @@ async function loadPresetList() {
 }
 
 function populatePresets(selectedValue) {
-  const sel = mvuPresetName;
-  if (!sel) return;
-  sel.innerHTML = '<option value="">-- 加载中... --</option>';
+  const select = mvuPresetName;
+  if (!select) return;
+  const addOption = (value, label) => {
+    const option = select.ownerDocument.createElement('option');
+    option.value = value;
+    option.textContent = label;
+    select.add(option);
+  };
+  const showPending = label => {
+    select.replaceChildren();
+    addOption('', label);
+    if (selectedValue) addOption(selectedValue, selectedValue);
+    select.value = selectedValue || '';
+  };
+  showPending('-- 加载中... --');
+  const pendingOption = select.options[0];
   loadPresetList().then(list => {
-    if (!list || !list.length) {
-      sel.innerHTML = '<option value="">-- 未找到预设 --</option>';
-      return;
-    }
-    sel.innerHTML = list.map(name => '<option value="' + name.replace(/"/g, '&quot;') + '">' + name + '</option>').join('');
-    if (selectedValue && [...sel.options].some(o => o.value === selectedValue)) {
-      sel.value = selectedValue;
-    }
+    if (select.options[0] !== pendingOption) return;
+    const selected = select.value;
+    select.replaceChildren();
+    addOption('', list?.length ? '-- 请选择预设 --' : '-- 未找到预设 --');
+    for (const name of list || []) addOption(name, name);
+    if (selected && !list?.includes(selected)) addOption(selected, selected + '（列表中未找到）');
+    select.value = selected;
   }).catch(() => {
-    sel.innerHTML = '<option value="">-- 加载失败 --</option>';
+    if (select.options[0] === pendingOption) pendingOption.textContent = '-- 加载失败 --';
   });
 }
 
@@ -2524,8 +2616,11 @@ function ewcInjectFetchHook() {
       if (!isGenerate) return originalFetch(input, init);
 
       const requestMeta = ewcReadRequestMeta(init);
-      return ewcIsActiveMainGeneration(requestMeta) && ewcRequestBlockReason(requestMeta)
-        ? makeFakeCompletion(init) : originalFetch(input, init);
+      if (!ewcIsActiveMainGeneration(requestMeta)) return originalFetch(input, init);
+      const blockReason = ewcRequestBlockReason(requestMeta);
+      const mvu = p.Mvu || globalThis.Mvu;
+      if (blockReason && !mvu?.isDuringExtraAnalysis?.()) recordBackendCall(requestMeta, blockReason);
+      return blockReason ? makeFakeCompletion(init) : originalFetch(input, init);
     } catch(e) {}
     return originalFetch(input, init);
   };
@@ -2533,6 +2628,28 @@ function ewcInjectFetchHook() {
   p._daoYuanFetchHook = fetchHook;
   p.fetch = fetchHook;
 }
+// 酒馆助手的非流式后台生成会临时修改全局开关。等它同步取完本次请求的 stream 后立即恢复预设。
+function installStreamPreferenceSync() {
+  const context = p.SillyTavern?.getContext?.() || SillyTavern;
+  const emitter = context?.eventSource;
+  if (!emitter?.on || !emitter.removeListener) return;
+  const event = 'js_generation_started';
+  let active = true;
+  const restorePreference = () => {
+    queueMicrotask(() => {
+      if (!active || p.document.getElementById('stream_toggle')?.checked !== true) return;
+      const settings = context.chatCompletionSettings;
+      if (settings?.stream_openai === false) settings.stream_openai = true;
+    });
+  };
+  if (typeof emitter.makeFirst === 'function') emitter.makeFirst(event, restorePreference);
+  else emitter.on(event, restorePreference);
+  return () => {
+    active = false;
+    emitter.removeListener(event, restorePreference);
+  };
+}
+
 function ewcRestoreFetchHook() {
   try {
     if (p._daoYuanFetchHook && p.fetch === p._daoYuanFetchHook && typeof p._daoYuanFetchOriginal === 'function') {
@@ -2696,6 +2813,12 @@ async function applyOptimalEjs() {
 ejsOptimizeBtn.addEventListener('click', applyOptimalEjs);
 
 // 刷新配置状态
+function deepSeekFormatAdvice(em) {
+  if (!/deepseek/i.test(String(em.模型名称 || '')) ||
+      (em.应答格式 === '格式化输出(v4兼容)' && em.关闭thinking === true)) return '';
+  return '<div style="font-size:11px;color:#d4af37;">建议：DeepSeek 使用格式化输出（V4 兼容）并关闭思考</div>';
+}
+
 function refreshMvuConfigStatus() {
   try {
     const cfg = getMvuCfg();
@@ -2715,7 +2838,7 @@ function refreshMvuConfigStatus() {
     const _isDS = /deepseek/.test(_emName);
     const _isGM = /gemini/.test(_emName);
     const _rndOk = !_hasModel ? true : (_isGM ? em.随机头部 === true : em.随机头部 === false); // 仅Gemini开，其余关
-    const _fmtOk = !_hasModel ? true : (_isDS ? em.应答格式 === '格式化输出(v4兼容)' : (_isGM ? em.应答格式 === '聊天消息' : true));
+    const _fmtOk = !_isGM || !_hasModel || em.应答格式 === '聊天消息';
     const _topOk = !_hasModel ? true : (_isDS ? em.top_p === 0.95 : true);
     const _rndTag = _isGM ? ' (GM应开)' : ' (非GM应关)';
     // 仅保留必要项 + 异常项：全绿时只显示一行概览，异常时逐条列出
@@ -2724,9 +2847,8 @@ function refreshMvuConfigStatus() {
     if (isExtra) {
       if (!hasApi) warnRows.push({ label: 'API地址未填写', val: false });
       if (em.启用自动请求 !== true) warnRows.push({ label: '自动请求未开启', val: false });
-      if (supportsMvuMinRequestLength(em) && em.最小请求字数 !== 50) warnRows.push({ label: '最小请求字数应为 50', val: false });
       if (_hasModel && !_rndOk) warnRows.push({ label: '随机头部' + _rndTag, val: false });
-      if (_hasModel && !_fmtOk) warnRows.push({ label: '应答格式 应为 ' + (_isDS ? '格式化输出(v4兼容)' : '聊天消息'), val: false });
+      if (_hasModel && !_fmtOk) warnRows.push({ label: '应答格式 应为 聊天消息', val: false });
       if (_hasModel && !_topOk) warnRows.push({ label: 'top_p 应为 0.95', val: false });
     } else if (isSuiAI && !_mvuOutputFormatEnabled) {
       warnRows.push({ label: '输出格式强调未开启', val: false });
@@ -2743,7 +2865,8 @@ function refreshMvuConfigStatus() {
       '</div>' +
       (warnRows.length === 0
         ? '<div style="display:flex;align-items:center;font-size:11px;color:#8aa0c0;padding:2px 0 2px 4px;border-left:1.5px solid rgba(74,144,226,0.12);margin-bottom:2px;"><span style="flex:1;">四项通知正常</span><span class="status-dot on" style="display:inline-block;vertical-align:middle;margin-left:6px;"></span></div>'
-        : warnRows.map(dotRow).join(''));
+        : warnRows.map(dotRow).join('')) +
+      (isExtra ? deepSeekFormatAdvice(em) : '');
   } catch (e) {
     mvuStatus.textContent = '读取MVU配置出错';
   }
@@ -2763,12 +2886,16 @@ async function applyOptimalMvuConfig() {
 
     cfg.额外模型解析配置 = cfg.额外模型解析配置 || {};
     const em = cfg.额外模型解析配置;
-    em.破限方案 = '使用内置破限';
+    clearTimeout(_mvuSaveTimer);
+    em.破限方案 = mvuJailbreak.value || em.破限方案 || '使用内置破限';
+    if (em.破限方案 === '使用其他预设') {
+      em.其他预设名称 = em.预设名称 = mvuPresetName.value || em.其他预设名称 || em.预设名称 || '';
+    }
     em.应答格式 = '聊天消息';
     em.请求方式 = '依次请求，失败后重试';
     em.请求次数 = 1;
     em.启用自动请求 = true;
-    if (supportsMvuMinRequestLength(em)) em.最小请求字数 = 50;
+    if (supportsMvuMinRequestLength(em)) em.最小请求字数 ??= 50;
     em.最大回复token数 = 65535;
     em.温度 = 1;
     em.频率惩罚 = 0;
@@ -2783,7 +2910,7 @@ async function applyOptimalMvuConfig() {
     // ── MVU新版：按模型类型自动适配 + 保存方案（共用函数）──
     // 规则：gemini → 开随机头部 + 聊天消息；deepseek → 关随机头部 + V4兼容 + top_p 0.95；
     //       其它非gemini → 关随机头部 + 聊天消息 + top_p 1（不使用格式化输出）
-    const _adp = adaptExtraModelAndSaveProfile(em);
+    const _adp = adaptExtraModelAndSaveProfile(em, true);
     const _isGemini = _adp.isGemini;
     const _isDeepSeek = _adp.isDeepSeek;
 
@@ -2832,16 +2959,16 @@ async function applyOptimalMvuConfig() {
     }
     if (live && live.ok) {
       mvuStatus.innerHTML = '<div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;"><span style="font-size:10px;color:#D4AF37;background:rgba(212,175,55,0.08);padding:2px 8px;border-radius:3px;">额外模型解析</span><span style="font-size:10px;color:#6a8098;">独立模型解析变量</span></div>' +
-        '<div style="display:flex;align-items:center;font-size:11px;color:#8aa0c0;padding:2px 0 2px 4px;border-left:1.5px solid rgba(74,144,226,0.12);margin-bottom:2px;"><span style="flex:1;">' + (_isDeepSeek ? 'DeepSeek · 关随机头部 · V4兼容 · top_p 0.95' : (_isGemini ? 'Gemini · 开随机头部 · 聊天消息' : '配置最优')) + '</span><span class="status-dot on" style="display:inline-block;"></span></div>' +
+        '<div style="display:flex;align-items:center;font-size:11px;color:#8aa0c0;padding:2px 0 2px 4px;border-left:1.5px solid rgba(74,144,226,0.12);margin-bottom:2px;"><span style="flex:1;">' + (_isDeepSeek ? 'DeepSeek · 关随机头部 · V4兼容 · 关闭思考 · top_p 0.95' : (_isGemini ? 'Gemini · 开随机头部 · 聊天消息' : '配置最优')) + '</span><span class="status-dot on" style="display:inline-block;"></span></div>' +
         '<div style="display:flex;align-items:center;font-size:11px;color:#8aa0c0;padding:2px 0 2px 4px;border-left:1.5px solid rgba(74,144,226,0.12);margin-bottom:2px;"><span style="flex:1;">方案「' + (em.当前api方案 || '未命名') + '」</span><span class="status-dot on" style="display:inline-block;"></span></div>' +
         '<div style="display:flex;align-items:center;font-size:11px;color:#2ed573;padding:2px 0 2px 4px;border-left:1.5px solid rgba(46,213,115,0.2);margin-bottom:2px;"><span style="flex:1;">已无感应用（未刷新页面）</span><span class="status-dot on" style="display:inline-block;"></span></div>';
-      showToast('MVU最优配置已无感应用' + (_isDeepSeek ? '，DeepSeek已关闭随机头部·V4兼容·top_p 0.95' : (_isGemini ? '，Gemini已开启随机头部' : '')) + '，已保存方案「' + (em.当前api方案 || '未命名') + '」');
+      showToast('MVU最优配置已无感应用' + (_isDeepSeek ? '，DeepSeek已关闭随机头部·V4兼容·关闭思考·top_p 0.95' : (_isGemini ? '，Gemini已开启随机头部' : '')) + '，已保存方案「' + (em.当前api方案 || '未命名') + '」');
       checkConfig();
     } else {
       mvuStatus.innerHTML = '<div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;"><span style="font-size:10px;color:#D4AF37;background:rgba(212,175,55,0.08);padding:2px 8px;border-radius:3px;">额外模型解析</span><span style="font-size:10px;color:#6a8098;">独立模型解析变量</span></div>' +
-        '<div style="display:flex;align-items:center;font-size:11px;color:#8aa0c0;padding:2px 0 2px 4px;border-left:1.5px solid rgba(74,144,226,0.12);margin-bottom:2px;"><span style="flex:1;">' + (_isDeepSeek ? 'DeepSeek · 关随机头部 · V4兼容 · top_p 0.95' : (_isGemini ? 'Gemini · 开随机头部 · 聊天消息' : '配置最优')) + '</span><span class="status-dot on" style="display:inline-block;"></span></div>' +
+        '<div style="display:flex;align-items:center;font-size:11px;color:#8aa0c0;padding:2px 0 2px 4px;border-left:1.5px solid rgba(74,144,226,0.12);margin-bottom:2px;"><span style="flex:1;">' + (_isDeepSeek ? 'DeepSeek · 关随机头部 · V4兼容 · 关闭思考 · top_p 0.95' : (_isGemini ? 'Gemini · 开随机头部 · 聊天消息' : '配置最优')) + '</span><span class="status-dot on" style="display:inline-block;"></span></div>' +
         '<div style="display:flex;align-items:center;font-size:11px;color:#8aa0c0;padding:2px 0 2px 4px;border-left:1.5px solid rgba(74,144,226,0.12);margin-bottom:2px;"><span style="flex:1;">方案「' + (em.当前api方案 || '未命名') + '」</span><span class="status-dot on" style="display:inline-block;"></span></div>';
-      showToast('MVU最优配置已应用' + (_isDeepSeek ? '，DeepSeek已关闭随机头部·V4兼容·top_p 0.95' : (_isGemini ? '，Gemini已开启随机头部' : '')) + '，已保存方案「' + (em.当前api方案 || '未命名') + '」，2秒后刷新页面...');
+      showToast('MVU最优配置已应用' + (_isDeepSeek ? '，DeepSeek已关闭随机头部·V4兼容·关闭思考·top_p 0.95' : (_isGemini ? '，Gemini已开启随机头部' : '')) + '，已保存方案「' + (em.当前api方案 || '未命名') + '」，2秒后刷新页面...');
       setTimeout(() => { window.parent.location.reload(); }, 2000);
     }
   } catch (e) {
@@ -2973,7 +3100,7 @@ function normProfileUrl(url) {
 //       deepseek → 关随机头部 + 格式化输出(v4兼容) + top_p 0.95
 //       其它非gemini → 关随机头部 + 聊天消息 + top_p 1（不使用格式化输出）
 // 方案以「URL + 模型名」为唯一标识：相同则复用更新（含密钥），否则自动新建去重
-function adaptExtraModelAndSaveProfile(em) {
+function adaptExtraModelAndSaveProfile(em, applyOptimal = false) {
   if (!em) return { isGemini: false, isDeepSeek: false };
   const _name = String(em.模型名称 || '').toLowerCase();
   const isGemini = /gemini/.test(_name);
@@ -2987,9 +3114,11 @@ function adaptExtraModelAndSaveProfile(em) {
     em.关闭thinking = false;
   } else if (isDeepSeek) {
     em.随机头部 = false;
-    em.应答格式 = '格式化输出(v4兼容)';
     em.top_p = 0.95;
-    em.关闭thinking = em.关闭thinking !== undefined ? em.关闭thinking : true;
+    if (applyOptimal) {
+      em.应答格式 = '格式化输出(v4兼容)';
+      em.关闭thinking = true;
+    }
   } else {
     em.随机头部 = false;
     em.应答格式 = '聊天消息';
@@ -3509,11 +3638,66 @@ async function refreshWorldbookList() {
   }
 }
 
+const HARD_MODE_NORMAL_ENTRY = '困难模式';
+const HARD_MODE_ENHANCED_ENTRY = '困难模式加强版';
+
+function getHardModeState(entries) {
+  const normal = entries.find(entry => entry.name === HARD_MODE_NORMAL_ENTRY);
+  const enhanced = entries.find(entry => entry.name === HARD_MODE_ENHANCED_ENTRY);
+  if (!normal || !enhanced) return 'missing';
+  if (!!normal.enabled === !!enhanced.enabled) return 'mixed';
+  return enhanced.enabled ? 'on' : 'off';
+}
+
+function renderHardMode(state, busy = false) {
+  for (const button of hardModeButtons) {
+    const active = button.dataset.hardMode === (state === 'on' ? 'on' : 'off');
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+    button.disabled = busy || state === 'missing';
+  }
+  hardModeStatus.textContent = state === 'missing' ? '当前世界书缺少困难模式或困难模式加强版条目'
+    : state === 'mixed' ? '条目状态不一致，可选择关闭或开启'
+    : '';
+}
+
+async function setHardMode(wbName, enabled, onlyIfMixed = false) {
+  const modifier = `(entries) => {
+    const normal = entries.find(entry => entry.name === ${JSON.stringify(HARD_MODE_NORMAL_ENTRY)});
+    const enhanced = entries.find(entry => entry.name === ${JSON.stringify(HARD_MODE_ENHANCED_ENTRY)});
+    if (!normal || !enhanced) throw new Error('当前世界书缺少困难模式条目');
+    if (${onlyIfMixed} && !!normal.enabled !== !!enhanced.enabled) return;
+    normal.enabled = ${!enabled};
+    enhanced.enabled = ${enabled};
+  }`;
+  return getHardModeState(await api_replaceWorldbook(wbName, modifier));
+}
+
+async function refreshHardMode(entries, wbName) {
+  let state = getHardModeState(entries);
+  if (state === 'mixed' && !isCreationActive() && !hardModeWrites.has(wbName)) {
+    hardModeWrites.add(wbName);
+    try {
+      state = await setHardMode(wbName, false, true);
+    } catch (error) {
+      console.warn('[道渊小助手] 困难模式初始化失败', error);
+    } finally {
+      hardModeWrites.delete(wbName);
+    }
+  }
+  if (!helperLifetime.signal.aborted && wbSelect.value === wbName) {
+    renderHardMode(state, hardModeWrites.has(wbName));
+  }
+}
+
 // --- 刷新条目状态（在父页面上下文执行）---
 async function refreshStatus() {
   const wbName = wbSelect.value;
   if (!wbName) {
     wbCount.innerHTML = '';
+    renderHardMode('missing');
+    renderAuditButtons('combat', null);
+    renderAuditButtons('reason', null);
     statusList.innerHTML = '<span class="status-label" style="font-size:12px;">请先选择世界书</span>';
     return;
   }
@@ -3523,7 +3707,11 @@ async function refreshStatus() {
     let xu = entries.find(e => e.name === ENTRY_XUANTIAN);
     let xj = entries.find(e => e.name === ENTRY_XIANJIE);
     let combatAudit = await ensureCombatAuditDefault(entries, wbName);
-    syncCombatAuditUI(combatAudit);
+    if (helperLifetime.signal.aborted || wbSelect.value !== wbName) return;
+    renderAuditButtons('combat', combatAudit, auditWrites.has(wbName));
+    renderAuditButtons('reason', findReasonAudit(entries), auditWrites.has(wbName));
+    await refreshHardMode(entries, wbName);
+    if (helperLifetime.signal.aborted || wbSelect.value !== wbName) return;
 
     // 条目数检测：低于最低条目数才提示。DB条目不计入剧情条目。
     const countEntries = entries.filter(e => !e.name.includes('DB'));
@@ -4005,6 +4193,13 @@ p.document.getElementById('bp-switch-reload').addEventListener('click', async (e
 // 初始化两段可复制提示词。只填入本地文本框，绝不自动改动预设。
 writingStyleText.value = WRITING_STYLE_PROMPT;
 actionOptionsText.value = ACTION_OPTIONS_PROMPT;
+const ADULT_STYLE_PROMPT = "必须使用下流露骨的词汇刻画性器官和其他身体部位，包括但不限于“奶子,乳房，奶头,乳头,小穴,阴道,尻穴,逼,逼穴,阴蒂,阴唇,屁眼,肛门,菊花，肉棒，鸡巴，精液”等。\n禁止性器官使用以下词汇：\n花心 / 肉刃 / 花径 / 花穴 等美化词汇";
+adultStyleText.value = ADULT_STYLE_PROMPT;
+copyAdultStyleBtn.addEventListener('click', (event) => {
+  event.preventDefault();
+  event.stopPropagation();
+  copyPromptText(ADULT_STYLE_PROMPT, copyAdultStyleBtn, '已复制');
+});
 copyWritingStyleBtn.addEventListener('click', (e) => {
   e.preventDefault();
   e.stopPropagation();
@@ -4016,19 +4211,56 @@ copyActionOptionsBtn.addEventListener('click', (e) => {
   copyPromptText(ACTION_OPTIONS_PROMPT, copyActionOptionsBtn, '已复制选项规则');
 });
 
-combatAuditToggle.addEventListener('change', async () => {
-  const wanted = combatAuditToggle.checked;
-  combatAuditToggle.disabled = true;
-  try {
-    const entry = await setCombatAuditEnabled(wanted);
-    syncCombatAuditUI(entry);
-    showToast(wanted ? '已开启「天道战斗审查」' : '已关闭「天道战斗审查」');
-  } catch (e) {
-    combatAuditToggle.checked = !wanted;
-    combatAuditToggle.disabled = false;
-    showToast('战斗审查切换失败: ' + e.message);
+for (const button of hardModeButtons) {
+  button.addEventListener('click', async () => {
+    const wbName = wbSelect.value;
+    if (!wbName || hardModeWrites.has(wbName) || button.getAttribute('aria-pressed') === 'true' && !hardModeStatus.textContent) return;
+    const enabled = button.dataset.hardMode === 'on';
+    hardModeWrites.add(wbName);
+    for (const control of hardModeButtons) control.disabled = true;
+    try {
+      const state = await setHardMode(wbName, enabled);
+      if (!helperLifetime.signal.aborted && wbSelect.value === wbName) {
+        renderHardMode(state);
+        showToast(enabled ? '已开启「困难模式加强」' : '已关闭「困难模式加强」');
+      }
+    } catch (error) {
+      if (!helperLifetime.signal.aborted && wbSelect.value === wbName) {
+        for (const control of hardModeButtons) control.disabled = false;
+        showToast('困难模式切换失败: ' + error.message);
+      }
+    } finally {
+      hardModeWrites.delete(wbName);
+    }
+  }, { signal: helperLifetime.signal });
+}
+
+for (const [kind, label] of Object.entries(auditControls)) {
+  for (const button of getAuditButtons(kind)) {
+    button.addEventListener('click', async () => {
+      const wbName = wbSelect.value;
+      if (!wbName || auditWrites.has(wbName) || button.getAttribute('aria-pressed') === 'true') return;
+      const enabled = button.dataset.audit === 'on';
+      const setEnabled = kind === 'combat' ? setCombatAuditEnabled : setReasonAuditEnabled;
+      auditWrites.add(wbName);
+      for (const control of getAuditButtons(kind)) control.disabled = true;
+      try {
+        const entry = await setEnabled(wbName, enabled);
+        if (!helperLifetime.signal.aborted && wbSelect.value === wbName) {
+          renderAuditButtons(kind, entry);
+          showToast((enabled ? '已开启' : '已关闭') + '「' + label + '」');
+        }
+      } catch (error) {
+        if (!helperLifetime.signal.aborted && wbSelect.value === wbName) {
+          showToast(label + '切换失败: ' + error.message);
+        }
+      } finally {
+        auditWrites.delete(wbName);
+        if (!helperLifetime.signal.aborted && wbSelect.value === wbName) await refreshStatus();
+      }
+    }, { signal: helperLifetime.signal });
   }
-});
+}
 
 for (const btn of birthBtns) {
   btn.addEventListener('click', () => doSwitch(btn.dataset.birthplace));
@@ -4368,8 +4600,9 @@ async function applyMvuConfigFromForm() {
     em.模型来源 = mvuModelSource.value;
     em.破限方案 = mvuJailbreak.value;
     if (mvuJailbreak.value === '使用其他预设' && mvuPresetName) {
-      em.预设名称 = mvuPresetName.value;
+      em.其他预设名称 = em.预设名称 = mvuPresetName.value;
     } else {
+      delete em.其他预设名称;
       delete em.预设名称;
     }
     em.应答格式 = mvuRespFormat.value;
@@ -4649,6 +4882,7 @@ function initCustomWhitelistUI() {
 initCustomWhitelistUI();
 
 // 1. 注入fetch劫持（拦截黑名单模型的聊天补全请求）
+const removeStreamPreferenceSync = installStreamPreferenceSync();
 ewcInjectFetchHook();
 
 // 2. 从 _ewcYH 恢复被MVU初始化抹掉的值
@@ -4663,8 +4897,9 @@ ewcSyncMvuDom().catch(() => {});
   const cfg = getMvuCfg();
   const em = cfg && cfg.额外模型解析配置;
   if (bu.预设名称 && em && em.破限方案 === '使用其他预设') {
-    em.预设名称 = bu.预设名称;
-    syncMvuNativePreset(bu.预设名称);
+    const preset = em.其他预设名称 || em.预设名称 || bu.预设名称;
+    em.其他预设名称 = em.预设名称 = preset;
+    syncMvuNativePreset(preset);
   }
 })();
 
@@ -4690,6 +4925,7 @@ window._daoYuanCleanup = function() {
   clearInterval(configPollTimer);
   clearTimeout(_mvuSaveTimer);
   for (const timer of [petStateTimer, petBubbleTimer, petTransitionTimer, dockTimer]) p.clearTimeout(timer);
+  removeStreamPreferenceSync?.();
   ewcRestoreFetchHook();
   for (const node of [bubble, panel, bpConfirmOverlay, CSS, MVU_CSS]) node.remove();
   delete p._daoYuanLoaded;
